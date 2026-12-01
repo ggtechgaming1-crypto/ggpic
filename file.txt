@@ -1,3 +1,2 @@
-cd /storage/emulated/0/ggpic
-git init && git add . && git commit -m "GG Pic: native Kotlin+Compose photo editor"
-git branch -M main && git remote add origin <your-repo-url> && git push -u origin main
+// line 973:  path.quadraticTo(cx, cy, x, y)
+// becomes:   path.quadraticBezierTo(cx, cy, x, y)

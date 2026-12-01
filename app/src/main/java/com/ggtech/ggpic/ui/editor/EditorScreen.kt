@@ -970,7 +970,7 @@ private fun DrawScope.drawLivePath(
     for (index in 1 until points.size) {
         val x = points[index].x * widthPx
         val y = points[index].y * heightPx
-        path.quadraticTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f)
+        path.quadraticBezierTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f)
         previousX = x
         previousY = y
     }
