@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Base app theme: no action bar, edge-to-edge friendly, Material 3 -->
+    <style name="Theme.GGPic" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/gg_background_light</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="23">true</item>
+    </style>
+
+    <!-- Splash / launch theme shown while the process starts -->
+    <style name="Theme.GGPic.Splash" parent="Theme.GGPic">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+    </style>
+
+    <!-- Editor screen uses the dark canvas chrome regardless of system theme -->
+    <style name="Theme.GGPic.Editor" parent="Theme.GGPic">
+        <item name="android:windowBackground">@color/gg_editor_surface</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="23">false</item>
+    </style>
+
+</resources>

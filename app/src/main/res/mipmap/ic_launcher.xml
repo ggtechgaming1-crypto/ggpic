@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Legacy (pre-API 26) launcher icon: vector on brand background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <path
+        android:fillColor="#FF6C2BD9"
+        android:pathData="M0,0 h48 v48 h-48 z" />
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,12 h24 a2,2 0 0 1 2,2 v20 a2,2 0 0 1 -2,2 h-24 a2,2 0 0 1 -2,-2 v-20 a2,2 0 0 1 2,-2 z" />
+
+    <path
+        android:fillColor="#FF6C2BD9"
+        android:pathData="M13,16 h22 v16 h-22 z" />
+
+    <path
+        android:fillColor="#FFEDE4FF"
+        android:pathData="M14,31 l6,-8 l4.5,5.5 l3.5,-4.5 l6,7 z" />
+
+    <path
+        android:fillColor="#FFFFD54F"
+        android:pathData="M29,20 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+</vector>

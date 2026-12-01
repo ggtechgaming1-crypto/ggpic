@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GGPic" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/gg_background_dark</item>
+    </style>
+
+    <style name="Theme.GGPic.Splash" parent="Theme.GGPic">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+    </style>
+
+    <style name="Theme.GGPic.Editor" parent="Theme.GGPic">
+        <item name="android:windowBackground">@color/gg_editor_surface</item>
+    </style>
+</resources>

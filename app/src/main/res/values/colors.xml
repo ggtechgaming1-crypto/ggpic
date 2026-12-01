@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand -->
+    <color name="gg_accent">#FF6C2BD9</color>
+    <color name="gg_accent_dark">#FF4B1E99</color>
+    <color name="gg_accent_container">#FFEDE4FF</color>
+    <color name="gg_on_accent">#FFFFFFFF</color>
+
+    <!-- Editor canvas / chrome -->
+    <color name="gg_editor_surface">#FF121212</color>
+    <color name="gg_editor_surface_elevated">#FF1E1E1E</color>
+    <color name="gg_editor_on_surface">#FFF2F2F2</color>
+    <color name="gg_editor_on_surface_muted">#FF9A9A9A</color>
+    <color name="gg_editor_divider">#FF2C2C2C</color>
+
+    <!-- Light theme neutrals -->
+    <color name="gg_background_light">#FFFDFCFF</color>
+    <color name="gg_surface_light">#FFFFFFFF</color>
+    <color name="gg_on_background_light">#FF1C1B1F</color>
+    <color name="gg_on_surface_variant_light">#FF49454F</color>
+
+    <!-- Dark theme neutrals -->
+    <color name="gg_background_dark">#FF121212</color>
+    <color name="gg_surface_dark">#FF1E1E1E</color>
+    <color name="gg_on_background_dark">#FFE6E1E5</color>
+    <color name="gg_on_surface_variant_dark">#FFCAC4D0</color>
+
+    <!-- Secondary / tertiary accents used by filter chips and highlights -->
+    <color name="gg_secondary">#FFFF4D6D</color>
+    <color name="gg_tertiary">#FF00C2A8</color>
+
+    <!-- Text overlay color swatches -->
+    <color name="swatch_white">#FFFFFFFF</color>
+    <color name="swatch_black">#FF000000</color>
+    <color name="swatch_red">#FFE53935</color>
+    <color name="swatch_orange">#FFFB8C00</color>
+    <color name="swatch_yellow">#FFFDD835</color>
+    <color name="swatch_green">#FF43A047</color>
+    <color name="swatch_blue">#FF1E88E5</color>
+    <color name="swatch_purple">#FF8E24AA</color>
+
+    <!-- Launcher background -->
+    <color name="ic_launcher_background">#FF6C2BD9</color>
+</resources>
