@@ -17,11 +17,43 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Undo/Redo availability, exposed separately so the UI can bind buttons cheaply. */
+data class HistoryAvailability(
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val undoDepth: Int = 0,
+    val redoDepth: Int = 0
+)
+
+/**
+ * Immutable snapshot of every user-editable parameter of the editor.
+ * Rendering-only fields (preview bitmap, loading/saving flags, active tool,
+ * last save result) are intentionally excluded so undo never fights the UI.
+ */
+private data class EditSnapshot(
+    val adjustments: Adjustments,
+    val filter: FilterPreset,
+    val rotationDegrees: Int,
+    val cropAspect: CropAspect,
+    val cropRect: RectF?,
+    val overlays: List<TextOverlayItem>,
+    val selectedOverlayId: Long?
+)
+
 class EditorViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val PREVIEW_MAX_DIMENSION = 1280
         const val EXPORT_MAX_DIMENSION = 4096
+
+        /** Maximum number of undo steps kept in memory. */
+        const val MAX_HISTORY = 50
+
+        /**
+         * Consecutive changes sharing the same coalescing tag within this window
+         * collapse into a single history entry (slider drags, overlay drags).
+         */
+        const val HISTORY_COALESCE_MS = 700L
     }
 
     /** Explicit Application reference — avoids generic inference ambiguity. */
@@ -29,6 +61,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
+
+    private val _history = MutableStateFlow(HistoryAvailability())
+    val history: StateFlow<HistoryAvailability> = _history.asStateFlow()
+
+    private val undoStack = ArrayDeque<EditSnapshot>()
+    private val redoStack = ArrayDeque<EditSnapshot>()
+
+    private var lastPushTag: String? = null
+    private var lastPushAtMillis: Long = 0L
 
     private var sourceUri: Uri? = null
     private var previewBase: Bitmap? = null
@@ -49,10 +90,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (base == null) {
                 previewBase = null
+                clearHistory()
                 _uiState.update { it.copy(isLoading = false, loadFailed = true, preview = null) }
                 return@launch
             }
             previewBase = base
+            // A freshly loaded image starts with a clean history.
+            clearHistory()
             renderPreview(force = true)
         }
     }
@@ -79,34 +123,175 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ------------------------------------------------------- history plumbing
+
+    fun canUndo(): Boolean = undoStack.isNotEmpty()
+
+    fun canRedo(): Boolean = redoStack.isNotEmpty()
+
+    /**
+     * Stores the current editable state on the undo stack before a mutation.
+     *
+     * @param tag when non-null, repeated calls with the same tag inside
+     *   [HISTORY_COALESCE_MS] are merged so a slider drag yields one undo step.
+     */
+    private fun recordHistory(tag: String? = null) {
+        val state = _uiState.value
+        val snapshot = snapshotOf(state)
+
+        val now = System.currentTimeMillis()
+        val coalesced = tag != null &&
+            tag == lastPushTag &&
+            now - lastPushAtMillis <= HISTORY_COALESCE_MS
+
+        if (coalesced) {
+            lastPushAtMillis = now
+            return
+        }
+
+        // Never push a no-op entry (identical to what undo would restore anyway).
+        if (undoStack.lastOrNull() == snapshot) {
+            lastPushTag = tag
+            lastPushAtMillis = now
+            return
+        }
+
+        undoStack.addLast(snapshot)
+        while (undoStack.size > MAX_HISTORY) {
+            undoStack.removeFirst()
+        }
+        redoStack.clear()
+
+        lastPushTag = tag
+        lastPushAtMillis = now
+        publishHistory()
+    }
+
+    fun undo() {
+        val previous = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(snapshotOf(_uiState.value))
+        while (redoStack.size > MAX_HISTORY) {
+            redoStack.removeFirst()
+        }
+        restore(previous)
+        resetCoalescing()
+        publishHistory()
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(snapshotOf(_uiState.value))
+        while (undoStack.size > MAX_HISTORY) {
+            undoStack.removeFirst()
+        }
+        restore(next)
+        resetCoalescing()
+        publishHistory()
+    }
+
+    /** Drops every undo/redo entry (used when a new image is loaded or hard reset). */
+    private fun clearHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        resetCoalescing()
+        publishHistory()
+    }
+
+    private fun resetCoalescing() {
+        lastPushTag = null
+        lastPushAtMillis = 0L
+    }
+
+    private fun publishHistory() {
+        _history.value = HistoryAvailability(
+            canUndo = undoStack.isNotEmpty(),
+            canRedo = redoStack.isNotEmpty(),
+            undoDepth = undoStack.size,
+            redoDepth = redoStack.size
+        )
+    }
+
+    private fun snapshotOf(state: EditorUiState) = EditSnapshot(
+        adjustments = state.adjustments,
+        filter = state.filter,
+        rotationDegrees = state.rotationDegrees,
+        cropAspect = state.cropAspect,
+        cropRect = state.cropRect?.let { RectF(it) },
+        overlays = state.overlays,
+        selectedOverlayId = state.selectedOverlayId
+    )
+
+    private fun restore(snapshot: EditSnapshot) {
+        val current = _uiState.value
+        val repaint = current.rotationDegrees != snapshot.rotationDegrees ||
+            current.cropRect != snapshot.cropRect ||
+            current.adjustments != snapshot.adjustments ||
+            current.filter != snapshot.filter
+
+        _uiState.update {
+            it.copy(
+                adjustments = snapshot.adjustments,
+                filter = snapshot.filter,
+                rotationDegrees = snapshot.rotationDegrees,
+                cropAspect = snapshot.cropAspect,
+                cropRect = snapshot.cropRect?.let { rect -> RectF(rect) },
+                overlays = snapshot.overlays,
+                selectedOverlayId = snapshot.selectedOverlayId
+            )
+        }
+
+        if (repaint) renderPreview(force = true)
+    }
+
     // ------------------------------------------------------------ tool state
 
     fun selectTool(tool: EditorTool) = _uiState.update { it.copy(activeTool = tool) }
 
-    fun setBrightness(value: Float) = updateAdjustments { it.copy(brightness = value) }
+    fun setBrightness(value: Float) = updateAdjustments("brightness") { it.copy(brightness = value) }
 
-    fun setContrast(value: Float) = updateAdjustments { it.copy(contrast = value) }
+    fun setContrast(value: Float) = updateAdjustments("contrast") { it.copy(contrast = value) }
 
-    fun setSaturation(value: Float) = updateAdjustments { it.copy(saturation = value) }
+    fun setSaturation(value: Float) = updateAdjustments("saturation") { it.copy(saturation = value) }
 
-    private fun updateAdjustments(block: (Adjustments) -> Adjustments) {
+    private fun updateAdjustments(tag: String, block: (Adjustments) -> Adjustments) {
+        recordHistory(tag)
         _uiState.update { it.copy(adjustments = block(it.adjustments)) }
         renderPreview()
     }
 
     fun selectFilter(filter: FilterPreset) {
+        if (_uiState.value.filter == filter) return
+        recordHistory()
         _uiState.update { it.copy(filter = filter) }
         renderPreview()
     }
 
     fun rotateBy(deltaDegrees: Int) {
         val next = ((_uiState.value.rotationDegrees + deltaDegrees) % 360 + 360) % 360
-        val aspect = _uiState.value.cropAspect
+        if (next == _uiState.value.rotationDegrees) return
+        recordHistory()
         _uiState.update { it.copy(rotationDegrees = next) }
-        applyCropAspect(aspect)
+        applyCropAspectInternal(_uiState.value.cropAspect)
     }
 
     fun applyCropAspect(aspect: CropAspect) {
+        if (_uiState.value.cropAspect == aspect) return
+        recordHistory()
+        applyCropAspectInternal(aspect)
+    }
+
+    /**
+     * Resizes/positions the crop window. Pass `null` to clear it (free crop).
+     * Callers should pass `commit = true` on gesture end and `false` while dragging.
+     */
+    fun setCropRect(rect: RectF?, commit: Boolean = true) {
+        if (commit) recordHistory("crop")
+        _uiState.update { it.copy(cropRect = rect?.let { RectF(it) }) }
+        renderPreview()
+    }
+
+    /** Recomputes the crop rectangle for [aspect] without creating a history entry. */
+    private fun applyCropAspectInternal(aspect: CropAspect) {
         val base = previewBase
         val rotation = _uiState.value.rotationDegrees
         val rect = if (base == null || aspect == CropAspect.FREE) {
@@ -145,6 +330,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             color = color,
             sizeFraction = sizeFraction
         )
+        recordHistory()
         _uiState.update {
             it.copy(overlays = it.overlays + item, selectedOverlayId = item.id)
         }
@@ -154,6 +340,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateSelectedOverlaySize(sizeFraction: Float) {
         val id = _uiState.value.selectedOverlayId ?: return
+        recordHistory("size:$id")
         _uiState.update { state ->
             state.copy(
                 overlays = state.overlays.map {
@@ -165,6 +352,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateSelectedOverlayColor(color: Color) {
         val id = _uiState.value.selectedOverlayId ?: return
+        recordHistory("color:$id")
         _uiState.update { state ->
             state.copy(
                 overlays = state.overlays.map {
@@ -175,6 +363,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun moveOverlay(id: Long, dxFraction: Float, dyFraction: Float) {
+        recordHistory("move:$id")
         _uiState.update { state ->
             state.copy(
                 overlays = state.overlays.map {
@@ -189,6 +378,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteOverlay(id: Long) {
+        if (_uiState.value.overlays.none { it.id == id }) return
+        recordHistory()
         _uiState.update { state ->
             state.copy(
                 overlays = state.overlays.filterNot { it.id == id },
@@ -200,9 +391,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     // ----------------------------------------------------------------- reset
 
+    /**
+     * Restores every editing parameter to its default value.
+     * The reset itself is undoable; [clearHistory] discards the undo trail.
+     */
     fun resetAll() {
-        _uiState.update { state ->
-            state.copy(
+        val state = _uiState.value
+        val alreadyClean = state.adjustments == Adjustments() &&
+            state.filter == FilterPreset.NONE &&
+            state.rotationDegrees == 0 &&
+            state.cropAspect == CropAspect.FREE &&
+            state.cropRect == null &&
+            state.overlays.isEmpty()
+        if (alreadyClean) return
+
+        recordHistory()
+
+        _uiState.update {
+            it.copy(
                 adjustments = Adjustments(),
                 filter = FilterPreset.NONE,
                 rotationDegrees = 0,
@@ -212,6 +418,27 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 selectedOverlayId = null
             )
         }
+        renderPreview(force = true)
+        resetCoalescing()
+    }
+
+    /**
+     * Resets all edits **and** wipes the undo/redo trail — use for a
+     * "discard everything, start over" action.
+     */
+    fun resetAllAndClearHistory() {
+        _uiState.update {
+            it.copy(
+                adjustments = Adjustments(),
+                filter = FilterPreset.NONE,
+                rotationDegrees = 0,
+                cropAspect = CropAspect.FREE,
+                cropRect = null,
+                overlays = emptyList(),
+                selectedOverlayId = null
+            )
+        }
+        clearHistory()
         renderPreview(force = true)
     }
 
@@ -258,6 +485,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         renderJob?.cancel()
+        undoStack.clear()
+        redoStack.clear()
         previewBase = null
         super.onCleared()
     }
